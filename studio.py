@@ -3,7 +3,7 @@ import io, re, zipfile
 import argparse, base64, contextlib, datetime, email.message, getpass, hashlib, hmac
 import html, http.server, json, os, pathlib, secrets
 import smtplib, sqlite3, ssl, threading, time, urllib.parse, uuid
-import network, sheet, team, vision
+import demo, network, sheet, team, vision
 
 ROOT = pathlib.Path(__file__).resolve().parent
 DATA = pathlib.Path(os.environ.get("SCARLETT_DATA", str(ROOT / "data")))
@@ -272,6 +272,7 @@ FAILED_LOCK = threading.Lock()
 def guard_login(key, failed=None):
     """Wrong passwords: 8 for one account from one device means wait 5 minutes; 30 for one account from all devices
     together (someone guessing over the internet) means wait 15 minutes."""
+    if demo.ENABLED: return  # the demo passwords are public; limits would only let one visitor lock out the rest
     client, user = key
     limits = ((key, 8, 300), (("*", user), 30, 900))
     with FAILED_LOCK:
@@ -299,7 +300,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         guide=" · ".join(f"{k} {v}" for k,v in PRODUCTS.items())
         for key,value in (("company",TEAM["company"]),("example",EXAMPLE_ID),("products",guide)):
             page=page.replace("{{"+key+"}}",html.escape(value))
-        return page
+        return page.replace("{{demo}}",demo.banner(TEAM) if demo.ENABLED else "")
     def on_this_computer(self):
         """True only for a browser on this computer. A private-network proxy also arrives on 127.0.0.1, but with its own name."""
         host=self.headers.get("Host","").rsplit(":",1)[0]
@@ -312,6 +313,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         path=urllib.parse.urlsplit(self.path); route=path.path
         if not write and route in STATIC:
             name,mime=STATIC[route]
+            if demo.ENABLED and name=="logo.png" and not (ROOT/name).exists():return self.reply(200,demo.LOGO,"image/svg+xml")
             require((ROOT/name).exists(),404,"Page unavailable.")
             data=(ROOT/name).read_bytes()
             if name=="index.html":data=self.index(data.decode("utf-8")).encode("utf-8")
@@ -360,6 +362,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             u=c.execute("SELECT email FROM sessions WHERE token=? AND expires>?",(hashed,time.time())).fetchone()
             require(u and u["email"] in ROLES,401,"Sign in to the office register.");actor=u["email"]
             if write and route=="/password":
+                require(not demo.ENABLED,403,"Password changes are switched off in the online demo.")
                 change_password(c,actor,p,self.client_address[0],hashed);return self.reply(200,{})
             # A password set by the office still works; the page only suggests changing it.
             if write and route=="/split":
@@ -373,6 +376,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return self.reply(200,dict(preview=base64.b64encode(preview).decode(),designs=[dict(box=d["box"],data=base64.b64encode(d["png"]).decode()) for d in designs]))
             if write and route=="/ai-review":
                 require(ROLES[actor]=="reviewer",403,"Reviewer access required.")
+                require(not demo.ENABLED,503,"The AI review runs on your own computer, so it is switched off in the online demo.")
                 settings=model_config()
                 require(settings,503,"Choose Configure the local AI model in the office launcher first.")
                 record=c.execute("SELECT d.*, r.mime,r.original,r.collection,r.brief FROM designs d JOIN revisions r USING(id,rev) WHERE d.id=?",(p["id"],)).fetchone()
@@ -429,6 +433,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
     def do_GET(self):self.dispatch(False)
     def do_POST(self):self.dispatch(True)
 
+def reset_demo():
+    with db() as c:
+        c.execute("BEGIN IMMEDIATE");demo.seed(c,TEAM,store_password,now());c.commit()
+    print("Demo data reset.",flush=True)
+
 def main():
     parser=argparse.ArgumentParser();parser.add_argument("command",choices=["setup","serve","mail","password","backup","model","review"])
     parser.add_argument("--email",choices=list(ROLES));parser.add_argument("--host",default="127.0.0.1")
@@ -463,7 +472,10 @@ def main():
         with db() as c, contextlib.closing(sqlite3.connect(dest)) as copy:c.backup(copy);copy.execute("DELETE FROM sessions");copy.commit()
         print(dest)
     else:
-        if args.host not in ("127.0.0.1","localhost") and not (args.cert and args.key):parser.error("LAN listening needs --cert and --key for HTTPS.")
+        if demo.ENABLED:
+            args.host,args.port,args.lan=os.environ.get("HOST","0.0.0.0"),int(os.environ.get("PORT",args.port)),False
+            reset_demo();demo.start_resets(reset_demo)
+        elif args.host not in ("127.0.0.1","localhost") and not (args.cert and args.key):parser.error("LAN listening needs --cert and --key for HTTPS.")
         if args.lan and args.cert:parser.error("Choose either --lan or your own --cert and --key.")
         try:
             if args.cert:server=network.TLSServer((args.host,args.port),Handler,args.cert,args.key)
@@ -482,7 +494,7 @@ def main():
             threading.Thread(target=office.serve_forever,daemon=True).start()
             print(f"Other devices: https://{network.computer_name()}:{args.lan_port} or https://{network.address()}:{args.lan_port}")
             print("Certificate SHA-256:",network.fingerprint(cert),flush=True)
-        threading.Thread(target=mail_loop,daemon=True).start()
+        if not demo.ENABLED:threading.Thread(target=mail_loop,daemon=True).start()
         print(f"Office register running at {'https' if args.cert else 'http'}://{args.host}:{args.port}",flush=True)
         if args.browser:
             import webbrowser

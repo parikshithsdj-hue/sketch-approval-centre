@@ -1,0 +1,14 @@
+# One-click online demo on Render (free plan). It runs with sample data that resets every hour.
+services:
+  - type: web
+    name: sketch-approval-centre-demo
+    runtime: python
+    plan: free
+    buildCommand: "python3 -c 'import studio'"
+    startCommand: "python3 studio.py serve"
+    healthCheckPath: /
+    envVars:
+      - key: DEMO
+        value: "1"
+      - key: PYTHON_VERSION
+        value: "3.11.9"

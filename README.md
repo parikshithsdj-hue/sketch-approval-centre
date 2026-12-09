@@ -6,6 +6,18 @@ written feedback, and an optional AI model running on the same computer gives ad
 It needs Python 3.9 or newer and no other packages. Files stay on your computer. Outgoing email, if you
 turn it on, contains a status and a link, and can contain design file names.
 
+## Try the online demo
+
+A shared demo runs with sample sketches. Sign in as a designer, reviewer or viewer with the password
+`demo-password`. It resets every hour, so don't upload anything private. The local AI review, email and
+password changes are switched off there.
+
+To run your own copy of the demo on [Render](https://render.com) (free plan), click
+[Deploy to Render](https://render.com/deploy?repo=https://github.com/parikshithsdj-hue/sketch-approval-centre).
+It uses `render.yaml`. To run it on your own computer instead:
+
+    DEMO=1 PORT=8790 HOST=127.0.0.1 SCARLETT_DATA=/tmp/demo-data python3 studio.py serve
+
 ## Start
 
 1. Put this folder somewhere permanent.

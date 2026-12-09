@@ -85,3 +85,4 @@ article#design{scroll-margin-top:16px}
 @media (prefers-reduced-motion:reduce){.slide-next,.slide-prev{animation:none}}
 .saved{margin:0 0 14px;padding:10px 14px;border-radius:8px;background:#e6efe8;color:#2f5a3d;font-weight:600}
 .decide.locked textarea{background:#f1eeee;cursor:not-allowed}.decide.locked button:disabled{opacity:.4;cursor:not-allowed}
+.demo{background:var(--pending);color:var(--ink);border-radius:8px;padding:12px 14px;margin:0 0 16px;font-size:14px}.demo p{margin:0 0 8px}.demo p:last-child{margin:0}.demo .small{color:var(--muted);font-size:13px}.demo button{margin:2px 4px 2px 0;padding:6px 12px}.demo code{background:#fff;padding:1px 6px;border-radius:4px}

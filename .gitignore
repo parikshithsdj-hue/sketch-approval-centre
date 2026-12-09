@@ -1,0 +1,14 @@
+# Private to each office: never publish these
+data/
+team.json
+logo.png
+*.sqlite3
+*.pem
+__pycache__/
+dist/
+.DS_Store
+*.crt
+*.mobileconfig
+MOVE-SCARLETT-IN-TO-CLOUDFLARE.md
+server-public-key.txt
+open-on-phone.png

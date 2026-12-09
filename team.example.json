@@ -1,0 +1,11 @@
+{
+  "company": "Example Studio",
+  "id_prefix": "EX",
+  "folder_root": "Example Designs",
+  "designer": "designer@example.com",
+  "reviewers": ["reviewer1@example.com", "reviewer2@example.com"],
+  "overview": ["viewer@example.com"],
+  "collections": ["Floral", "Festive", "Minimal"],
+  "products": {"ER": "Earrings", "RG": "Rings", "PD": "Pendants", "BG": "Bangles", "BR": "Bracelets"},
+  "folder_labels": {}
+}

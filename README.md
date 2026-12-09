@@ -8,7 +8,9 @@ turn it on, contains a status and a link, and can contain design file names.
 
 ## Try the online demo
 
-A shared demo runs with sample sketches. Sign in as a designer, reviewer or viewer with the password
+**Live demo: https://sketch-approval-centre-demo.onrender.com**
+
+A shared demo runs there with sample sketches. Sign in as a designer, reviewer or viewer with the password
 `demo-password`. It resets every hour, so don't upload anything private. The local AI review, email and
 password changes are switched off there.
 

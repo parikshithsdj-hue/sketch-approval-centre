@@ -49,6 +49,7 @@ function render(){const k=el('collection').value,find=el('search').value.trim().
  el('count').textContent=rows.length+(rows.length===1?' design':' designs');
  const row=rows.find(x=>x.id===selected)||rows[0],box=el('design');
  el('rows').innerHTML=rows.length?rows.map(x=>'<tr'+(row&&x.id===row.id?' class="on"':'')+'><td><button class="open" data-open="'+esc(x.id)+'">'+FILE_ICON+'<span>'+esc(x.name)+'</span></button></td><td>R'+x.rev+'</td><td>'+esc(x.status)+'</td><td>'+updated(x).toLocaleDateString('en-GB')+'</td></tr>').join(''):'<tr><td colspan="4" class="empty">No designs here yet.</td></tr>';
+ {const on=el('rows').querySelector('tr.on'),sc=on&&on.closest('.scroll');if(sc){const top=on.offsetTop-sc.querySelector('thead').offsetHeight;if(top<sc.scrollTop||on.offsetTop+on.offsetHeight>sc.scrollTop+sc.clientHeight)sc.scrollTop=top}}
  el('rows').querySelectorAll('[data-open]').forEach(b=>b.onclick=()=>{selected=b.dataset.open;layout='single';message('');render();box.scrollIntoView({behavior:'smooth',block:'start'})});
  if(!row){box.replaceChildren();delete box.dataset.row;return}
  if(layout==='grid'){grid(rows);return}

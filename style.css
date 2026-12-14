@@ -100,3 +100,8 @@ article .tile img{width:100%;height:100%;object-fit:contain;border-radius:0;back
 .mini .approve{background:#2f6b45}.mini .approve:hover{background:#255639}.mini .revise{background:#a26a12}.mini .revise:hover{background:#87570c}.mini .reject{background:#9b2f3c}.mini .reject:hover{background:#7f2531}
 @media (max-width:900px){.grid9{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media (max-width:560px){.grid9{grid-template-columns:minmax(0,1fr)}}
+/* The register list shows about five designs and scrolls inside its box, so the nine-design grid stays close below. */
+.register .scroll{max-height:318px;overflow-y:auto;overscroll-behavior:contain;border-bottom:1px solid var(--line)}
+.rows th{position:sticky;top:0;z-index:1}
+.rows tbody tr:first-child td{border-top:0}
+@media (max-width:560px){.register .scroll{max-height:380px}}

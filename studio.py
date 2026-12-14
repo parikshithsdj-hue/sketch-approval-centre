@@ -221,7 +221,6 @@ def decode_file(p):
     else: raise Problem(400,"Choose a JPEG, PNG, WebP or PDF.")
     return raw,mime
 
-DETAIL_KEYS=("product","weight_min","weight_max")
 def save_details(c,id_,p):
     """Jewellery type (free text, e.g. Rings or Solitaire ring) and weight range in grams; blanks are allowed."""
     product=str(p.get("product") or "").strip()
@@ -236,8 +235,6 @@ def save_details(c,id_,p):
     lo,hi=grams("weight_min"),grams("weight_max")
     require(lo is None or hi is None or lo<=hi,400,"The lower weight must not be more than the higher weight.")
     c.execute("INSERT INTO details VALUES(?,?,?,?) ON CONFLICT(id) DO UPDATE SET product=excluded.product,weight_min=excluded.weight_min,weight_max=excluded.weight_max",(id_,product,lo,hi))
-def has_details(p):
-    return any(str(p.get(k) or "").strip() for k in DETAIL_KEYS)
 
 def upload(c,actor,p):
     require(ROLES[actor] in ("designer","reviewer"),403,"Upload access required.")
@@ -255,6 +252,10 @@ def upload(c,actor,p):
         collection=f["collection"].strip()
         require(0<len(collection)<=120,400,"Choose a collection for each design.")
         name=f["name"].strip()[:250]; require(name,400,"Enter a filename.")
+        # each design has its own type and weight; a value sent once for the whole batch fills any gaps
+        spec={k:f.get(k) if str(f.get(k) or "").strip() else p.get(k) for k in ("product","weight_min","weight_max")}
+        require(str(spec["product"] or "").strip(),400,f"{name}: enter the jewellery type, for example Rings.")
+        require(all(str(spec[k] or "").strip() for k in ("weight_min","weight_max")),400,f"{name}: enter the weight range in grams, from and to. For one exact weight, enter the same number twice.")
         code = (f.get("manual_code") or "").strip().upper()
         if p.get("id"):
             r=c.execute("SELECT * FROM designs WHERE id=?",(p["id"],)).fetchone()
@@ -280,7 +281,7 @@ def upload(c,actor,p):
             name = f"{code}_SK_R{rev:02d}.{SKETCH_EXT[mime]}"
             manual_names.append(name)
         c.execute("INSERT INTO revisions VALUES(?,?,?,?,?,?,?,?,?)",(id_,rev,name,collection,p.get("brief","")[:12000],mime,data,actor,stamp))
-        if has_details(p):save_details(c,id_,p)
+        save_details(c,id_,spec)
         ids.append(id_)
     enqueue(c,REVIEWERS,"Sketch upload ready for review",f"{len(ids)} design(s) uploaded by {actor}."+("\n"+"\n".join(manual_names) if manual_names else ""),ids[0])
     if p.get("id"):

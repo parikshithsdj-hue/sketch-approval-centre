@@ -89,7 +89,8 @@ class OfficeTest(unittest.TestCase):
 
     def upload(self, code="", data=PNG, **extra):
         return self.call("/upload", {"batch": str(uuid.uuid4()), "brief": "Lotus petals", "files": [
-            {"name": "a.png", "data": base64.b64encode(data).decode(), "collection": "Floral", "manual_code": code}], **extra},
+            {"name": "a.png", "data": base64.b64encode(data).decode(), "collection": "Floral", "manual_code": code}],
+            "product": "Rings", "weight_min": "4", "weight_max": "6", **extra},
             self.cookies[DESIGNER])
 
     def record(self, id_):
@@ -106,7 +107,7 @@ class OfficeTest(unittest.TestCase):
         names = [f"piece-{n:02d}.png" for n in range(25)]
         data = base64.b64encode(PNG).decode()
         status, ids = self.call("/upload", {"batch": str(uuid.uuid4()), "files": [
-            {"name": n, "data": data, "collection": "Floral"} for n in names]}, self.cookies[DESIGNER])
+            {"name": n, "data": data, "collection": "Floral"} for n in names], "product": "Rings", "weight_min": "2", "weight_max": "3"}, self.cookies[DESIGNER])
         self.assertEqual(status, 200)
         _, d = self.call("/records", cookie=self.cookies[VIEWER])
         self.assertEqual([r["name"] for r in d["rows"] if r["id"] in ids], names)
@@ -327,6 +328,22 @@ class OfficeTest(unittest.TestCase):
         self.assertEqual(save(REVIEWER, product="Ring", weight_min="7", weight_max="5")[0], 400)
         self.assertEqual(save(REVIEWER, product="Ring", weight_min="heavy")[0], 400)
         self.assertEqual(self.upload(product="Ring", weight_min="-1")[0], 400)
+        data = base64.b64encode(PNG).decode()
+        status, ids = self.call("/upload", {"batch": str(uuid.uuid4()), "files": [
+            {"name": "ring.png", "data": data, "collection": "Floral", "product": "Rings", "weight_min": "4", "weight_max": "6"},
+            {"name": "drop.png", "data": data, "collection": "Floral", "product": "Pendants", "weight_min": "2", "weight_max": "2"}]},
+            self.cookies[DESIGNER])
+        self.assertEqual(status, 200)
+        self.assertEqual([(r["product"], r["weight_min"], r["weight_max"]) for r in map(self.record, ids)], [("Rings", 4, 6), ("Pendants", 2, 2)])
+        status, d = self.call("/upload", {"batch": str(uuid.uuid4()), "files": [
+            {"name": "ring.png", "data": data, "collection": "Floral", "product": "Rings", "weight_min": "4", "weight_max": "6"},
+            {"name": "bare.png", "data": data, "collection": "Floral"}]}, self.cookies[DESIGNER])
+        self.assertEqual(status, 400); self.assertIn("bare.png", d["error"])
+        _, d = self.call("/records", cookie=self.cookies[REVIEWER])
+        self.assertEqual(sum(r["name"] == "ring.png" for r in d["rows"]), 1)  # the refused batch saved nothing
+        for missing in ({"product": " "}, {"weight_min": ""}, {"weight_max": ""}):
+            status, d = self.upload(**missing)
+            self.assertEqual(status, 400, missing); self.assertIn("enter the", d["error"])
         self.assertEqual(self.record(id_)["product"], "Solitaire ring")
 
     def test_first_setup_once(self):

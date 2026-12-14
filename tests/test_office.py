@@ -306,6 +306,16 @@ class OfficeTest(unittest.TestCase):
         self.assertEqual(self.record(id_)["history"], [])
         self.call("/decision", {"id": id_, "version": 1, "verdict": "Rejected", "feedback": "unreadable"}, self.cookies[REVIEWER])
 
+    def test_feedback_needed_only_to_send_back(self):
+        _, (id_,) = self.upload()
+        send = lambda verdict, feedback: self.call("/decision", {"id": id_, "version": self.record(id_)["version"], "verdict": verdict, "feedback": feedback}, self.cookies[REVIEWER])
+        for verdict in ("Rejected", "Needs revision"):
+            status, d = send(verdict, "  ")
+            self.assertEqual(status, 400); self.assertIn("feedback", d["error"])
+        self.assertEqual(self.record(id_)["status"], "Pending review")
+        self.assertEqual(send("Approved", "")[0], 200)
+        self.assertEqual(self.record(id_)["status"], "Approved")
+
     def test_first_setup_once(self):
         self.assertEqual(self.call("/setup-state")[1], {"needed": False, "links": []})
         self.assertEqual(self.call("/first-setup", {})[0], 403)

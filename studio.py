@@ -149,8 +149,10 @@ def review(c,actor,p):
     require(ROLES[actor]=="reviewer",403,"Reviewer access required.")
     row=c.execute("SELECT * FROM designs WHERE id=?",(p["id"],)).fetchone()
     require(row and row["version"]==p["version"],409,"Another change was saved. Reload this design.")
-    verdict=p["verdict"]; feedback=p["feedback"].strip()
-    require(verdict in ("Approved","Needs revision","Rejected") and 0<len(feedback)<=8000,400,"Choose a decision and enter feedback.")
+    verdict=p["verdict"]; feedback=str(p.get("feedback") or "").strip()
+    require(verdict in ("Approved","Needs revision","Rejected"),400,"Choose a decision.")
+    require(len(feedback)<=8000,400,"Keep feedback under 8000 characters.")
+    require(verdict=="Approved" or feedback,400,"Enter feedback so the designer knows what to change.")  # approval needs none
     require(row["status"] not in ("Rejected","Needs revision"),409,"Upload a new revision before another decision.")
     require(row["status"]!="Approved" or verdict=="Approved",409,"This revision is already approved. You can add your approval, but not return it.")
     c.execute("INSERT INTO decisions(id,rev,verdict,feedback,actor,at) VALUES(?,?,?,?,?,?)",

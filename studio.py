@@ -36,7 +36,7 @@ CREATE TABLE IF NOT EXISTS decisions(n INTEGER PRIMARY KEY,id TEXT,rev INTEGER,v
 CREATE TABLE IF NOT EXISTS mail(n INTEGER PRIMARY KEY,recipient TEXT,subject TEXT,body TEXT,
  sent INTEGER DEFAULT 0,retry REAL DEFAULT 0,error TEXT DEFAULT '',attempts INTEGER DEFAULT 0);
 CREATE TABLE IF NOT EXISTS batches(id TEXT PRIMARY KEY,owner TEXT,design_ids TEXT);
-CREATE TABLE IF NOT EXISTS details(id TEXT PRIMARY KEY,product TEXT,weight_min REAL,weight_max REAL);
+CREATE TABLE IF NOT EXISTS details(id TEXT PRIMARY KEY,product TEXT,weight_min REAL,weight_max REAL,project TEXT,product_name TEXT);
 """
 def now():
     return datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")
@@ -56,6 +56,9 @@ def initialize():
     DATA.chmod(0o700)  # copying the folder can loosen this
     with db() as c:
         c.executescript(SCHEMA)
+        have={r[1] for r in c.execute("PRAGMA table_info(details)")}
+        for column in ("project","product_name"):  # registers made before these were asked
+            if column not in have:c.execute(f"ALTER TABLE details ADD COLUMN {column} TEXT")
 
 def password_digest(password, salt):
     return hashlib.pbkdf2_hmac("sha256", password.encode(), salt, 600000)
@@ -222,9 +225,11 @@ def decode_file(p):
     return raw,mime
 
 def save_details(c,id_,p):
-    """Jewellery type (free text, e.g. Rings or Solitaire ring) and weight range in grams; blanks are allowed."""
+    """Project name, product name, ring type (free text, e.g. Solitaire) and weight range in grams; blanks are allowed here."""
     product=str(p.get("product") or "").strip()
-    require(len(product)<=60,400,"Keep the jewellery type under 60 characters.")
+    require(len(product)<=60,400,"Keep the ring type under 60 characters.")
+    project=str(p.get("project") or "").strip(); product_name=str(p.get("product_name") or "").strip()
+    require(len(project)<=120 and len(product_name)<=120,400,"Keep the project and product names under 120 characters.")
     def grams(key):
         v=p.get(key)
         if v is None or str(v).strip()=="":return None
@@ -234,7 +239,7 @@ def save_details(c,id_,p):
         return round(v,2)
     lo,hi=grams("weight_min"),grams("weight_max")
     require(lo is None or hi is None or lo<=hi,400,"The lower weight must not be more than the higher weight.")
-    c.execute("INSERT INTO details VALUES(?,?,?,?) ON CONFLICT(id) DO UPDATE SET product=excluded.product,weight_min=excluded.weight_min,weight_max=excluded.weight_max",(id_,product,lo,hi))
+    c.execute("INSERT INTO details(id,product,weight_min,weight_max,project,product_name) VALUES(?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET product=excluded.product,weight_min=excluded.weight_min,weight_max=excluded.weight_max,project=excluded.project,product_name=excluded.product_name",(id_,product,lo,hi,project,product_name))
 
 def upload(c,actor,p):
     require(ROLES[actor] in ("designer","reviewer"),403,"Upload access required.")
@@ -253,8 +258,10 @@ def upload(c,actor,p):
         require(0<len(collection)<=120,400,"Choose a collection for each design.")
         name=f["name"].strip()[:250]; require(name,400,"Enter a filename.")
         # each design has its own type and weight; a value sent once for the whole batch fills any gaps
-        spec={k:f.get(k) if str(f.get(k) or "").strip() else p.get(k) for k in ("product","weight_min","weight_max")}
-        require(str(spec["product"] or "").strip(),400,f"{name}: enter the jewellery type, for example Rings.")
+        spec={k:f.get(k) if str(f.get(k) or "").strip() else p.get(k) for k in ("project","product_name","product","weight_min","weight_max")}
+        require(str(spec["project"] or "").strip(),400,f"{name}: enter the project name.")
+        require(str(spec["product_name"] or "").strip(),400,f"{name}: enter the product name.")
+        require(str(spec["product"] or "").strip(),400,f"{name}: enter the ring type, for example Solitaire.")
         require(all(str(spec[k] or "").strip() for k in ("weight_min","weight_max")),400,f"{name}: enter the weight range in grams, from and to. For one exact weight, enter the same number twice.")
         code = (f.get("manual_code") or "").strip().upper()
         if p.get("id"):
@@ -422,7 +429,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 else:raise Problem(404,"Page unavailable.")
                 c.commit();return self.reply(200,out)
             if route=="/records":
-                rows=[dict(r) for r in c.execute("SELECT d.*,r.name,r.collection,r.brief,r.mime,r.at,m.code manual_code,t.product,t.weight_min,t.weight_max FROM designs d JOIN revisions r USING(id,rev) LEFT JOIN manual_ids m ON m.id=d.id LEFT JOIN details t ON t.id=d.id ORDER BY r.at DESC,r.rowid")]
+                rows=[dict(r) for r in c.execute("SELECT d.*,r.name,r.collection,r.brief,r.mime,r.at,m.code manual_code,t.product,t.weight_min,t.weight_max,t.project,t.product_name FROM designs d JOIN revisions r USING(id,rev) LEFT JOIN manual_ids m ON m.id=d.id LEFT JOIN details t ON t.id=d.id ORDER BY r.at DESC,r.rowid")]
                 for r in rows:
                     if not r["product"] and r["manual_code"] and (m:=ID_PATTERN.fullmatch(r["manual_code"])):r["product"]=PRODUCTS[m[3]]
                     r["history"]=[dict(x) for x in c.execute("SELECT rev,verdict,feedback,actor,at FROM decisions WHERE id=? ORDER BY n DESC",(r["id"],))]

@@ -121,3 +121,7 @@ article .tile img{width:100%;height:100%;object-fit:contain;border-radius:0;back
 .sheetgrid{grid-template-columns:repeat(auto-fill,minmax(210px,1fr))}
 .piece>label{margin:0;cursor:pointer;font-weight:400}
 .pspec .specrow{grid-template-columns:1fr 1fr;gap:4px 8px}.pspec .specrow label{margin:4px 0;font-size:12px}.pspec .specrow label:first-child{grid-column:1/-1}.pspec input{padding:5px 7px;font-size:13px;display:block;width:100%}
+/* Project, product name and ring type take half a row each; the two weights share the last half. */
+.specrow{grid-template-columns:repeat(4,minmax(0,1fr))}.specrow .s-project,.specrow .s-product_name,.specrow .s-product{grid-column:span 2}
+.pspec .specrow{grid-template-columns:1fr 1fr}.pspec .specrow .s-project,.pspec .specrow .s-product_name,.pspec .specrow .s-product{grid-column:1/-1}
+@media (max-width:560px){.specrow{grid-template-columns:1fr 1fr}.specrow .s-project,.specrow .s-product_name,.specrow .s-product{grid-column:1/-1}}

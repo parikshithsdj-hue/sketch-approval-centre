@@ -105,3 +105,9 @@ article .tile img{width:100%;height:100%;object-fit:contain;border-radius:0;back
 .rows th{position:sticky;top:0;z-index:1}
 .rows tbody tr:first-child td{border-top:0}
 @media (max-width:560px){.register .scroll{max-height:380px}}
+.spec{color:var(--wine-2);font-weight:600;font-size:14px}.spec.unset{color:var(--muted);font-weight:400;font-style:italic}
+.spec.big{font-size:16px;margin:6px 0 0}.rows small.spec{display:block;font-size:13px}
+.specrow{display:grid;grid-template-columns:2fr 1fr 1fr;gap:10px}.specrow label{margin:8px 0}
+.specedit{margin:8px 0 14px}.specedit summary{cursor:pointer;color:var(--wine-2)}
+#uploadspec+.small{margin:0 0 6px;color:var(--muted);font-size:13px}
+@media (max-width:560px){.specrow{grid-template-columns:1fr 1fr}.specrow label:first-child{grid-column:1/-1}}

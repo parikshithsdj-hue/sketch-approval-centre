@@ -36,6 +36,7 @@ CREATE TABLE IF NOT EXISTS decisions(n INTEGER PRIMARY KEY,id TEXT,rev INTEGER,v
 CREATE TABLE IF NOT EXISTS mail(n INTEGER PRIMARY KEY,recipient TEXT,subject TEXT,body TEXT,
  sent INTEGER DEFAULT 0,retry REAL DEFAULT 0,error TEXT DEFAULT '',attempts INTEGER DEFAULT 0);
 CREATE TABLE IF NOT EXISTS batches(id TEXT PRIMARY KEY,owner TEXT,design_ids TEXT);
+CREATE TABLE IF NOT EXISTS details(id TEXT PRIMARY KEY,product TEXT,weight_min REAL,weight_max REAL);
 """
 def now():
     return datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")
@@ -220,6 +221,24 @@ def decode_file(p):
     else: raise Problem(400,"Choose a JPEG, PNG, WebP or PDF.")
     return raw,mime
 
+DETAIL_KEYS=("product","weight_min","weight_max")
+def save_details(c,id_,p):
+    """Jewellery type (free text, e.g. Rings or Solitaire ring) and weight range in grams; blanks are allowed."""
+    product=str(p.get("product") or "").strip()
+    require(len(product)<=60,400,"Keep the jewellery type under 60 characters.")
+    def grams(key):
+        v=p.get(key)
+        if v is None or str(v).strip()=="":return None
+        try:v=float(v)
+        except (TypeError,ValueError):raise Problem(400,"Enter the weight in grams, for example 4.5.")
+        require(0<v<=10000,400,"Enter a weight between 0 and 10000 grams.")
+        return round(v,2)
+    lo,hi=grams("weight_min"),grams("weight_max")
+    require(lo is None or hi is None or lo<=hi,400,"The lower weight must not be more than the higher weight.")
+    c.execute("INSERT INTO details VALUES(?,?,?,?) ON CONFLICT(id) DO UPDATE SET product=excluded.product,weight_min=excluded.weight_min,weight_max=excluded.weight_max",(id_,product,lo,hi))
+def has_details(p):
+    return any(str(p.get(k) or "").strip() for k in DETAIL_KEYS)
+
 def upload(c,actor,p):
     require(ROLES[actor] in ("designer","reviewer"),403,"Upload access required.")
     key=str(uuid.UUID(p["batch"]))
@@ -261,6 +280,7 @@ def upload(c,actor,p):
             name = f"{code}_SK_R{rev:02d}.{SKETCH_EXT[mime]}"
             manual_names.append(name)
         c.execute("INSERT INTO revisions VALUES(?,?,?,?,?,?,?,?,?)",(id_,rev,name,collection,p.get("brief","")[:12000],mime,data,actor,stamp))
+        if has_details(p):save_details(c,id_,p)
         ids.append(id_)
     enqueue(c,REVIEWERS,"Sketch upload ready for review",f"{len(ids)} design(s) uploaded by {actor}."+("\n"+"\n".join(manual_names) if manual_names else ""),ids[0])
     if p.get("id"):
@@ -393,15 +413,20 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 c.execute("BEGIN IMMEDIATE")
                 if route=="/decision":review(c,actor,p);out={}
                 elif route=="/upload":out=upload(c,actor,p)
+                elif route=="/details":
+                    require(ROLES[actor] in ("designer","reviewer"),403,"Only the designer and reviewers can change design details.")
+                    require(c.execute("SELECT 1 FROM designs WHERE id=?",(str(p.get("id")),)).fetchone(),404,"Design not found. Reload the register.")
+                    save_details(c,str(p["id"]),p);out={}
                 elif route=="/logout":c.execute("DELETE FROM sessions WHERE token=?",(hashed,));out={}
                 else:raise Problem(404,"Page unavailable.")
                 c.commit();return self.reply(200,out)
             if route=="/records":
-                rows=[dict(r) for r in c.execute("SELECT d.*,r.name,r.collection,r.brief,r.mime,r.at,m.code manual_code FROM designs d JOIN revisions r USING(id,rev) LEFT JOIN manual_ids m ON m.id=d.id ORDER BY r.at DESC,r.rowid")]
+                rows=[dict(r) for r in c.execute("SELECT d.*,r.name,r.collection,r.brief,r.mime,r.at,m.code manual_code,t.product,t.weight_min,t.weight_max FROM designs d JOIN revisions r USING(id,rev) LEFT JOIN manual_ids m ON m.id=d.id LEFT JOIN details t ON t.id=d.id ORDER BY r.at DESC,r.rowid")]
                 for r in rows:
+                    if not r["product"] and r["manual_code"] and (m:=ID_PATTERN.fullmatch(r["manual_code"])):r["product"]=PRODUCTS[m[3]]
                     r["history"]=[dict(x) for x in c.execute("SELECT rev,verdict,feedback,actor,at FROM decisions WHERE id=? ORDER BY n DESC",(r["id"],))]
                     r["revisions"]=[dict(x) for x in c.execute("SELECT rev,name,actor,at FROM revisions WHERE id=? ORDER BY rev DESC",(r["id"],))]
-                return self.reply(200,dict(mail_configured=bool(config().get("host")),email=actor,role=ROLES[actor],example_id=EXAMPLE_ID,rows=rows,collections=COLLECTIONS,reviewers=[e for e,r in ROLES.items() if r=="reviewer"],office_password=not c.execute("SELECT 1 FROM password_changed WHERE email=?",(actor,)).fetchone(),mail_pending=c.execute("SELECT count(*) FROM mail WHERE sent=0").fetchone()[0]))
+                return self.reply(200,dict(mail_configured=bool(config().get("host")),email=actor,role=ROLES[actor],example_id=EXAMPLE_ID,rows=rows,collections=COLLECTIONS,products=list(PRODUCTS.values()),reviewers=[e for e,r in ROLES.items() if r=="reviewer"],office_password=not c.execute("SELECT 1 FROM password_changed WHERE email=?",(actor,)).fetchone(),mail_pending=c.execute("SELECT count(*) FROM mail WHERE sent=0").fetchone()[0]))
             if route=="/manual-folder":
                 id_=urllib.parse.parse_qs(path.query)["id"][0]
                 manual=c.execute("SELECT * FROM manual_ids WHERE id=?", (id_,)).fetchone()

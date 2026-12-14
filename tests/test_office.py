@@ -316,6 +316,19 @@ class OfficeTest(unittest.TestCase):
         self.assertEqual(send("Approved", "")[0], 200)
         self.assertEqual(self.record(id_)["status"], "Approved")
 
+    def test_jewellery_type_and_weight(self):
+        _, (id_,) = self.upload(product="Rings", weight_min="4", weight_max="6.5")
+        r = self.record(id_)
+        self.assertEqual((r["product"], r["weight_min"], r["weight_max"]), ("Rings", 4, 6.5))
+        save = lambda user, **d: self.call("/details", {"id": id_, **d}, self.cookies[user])
+        self.assertEqual(save(REVIEWER, product="Solitaire ring", weight_min="3", weight_max="")[0], 200)
+        r = self.record(id_)
+        self.assertEqual((r["product"], r["weight_min"], r["weight_max"]), ("Solitaire ring", 3, None))
+        self.assertEqual(save(REVIEWER, product="Ring", weight_min="7", weight_max="5")[0], 400)
+        self.assertEqual(save(REVIEWER, product="Ring", weight_min="heavy")[0], 400)
+        self.assertEqual(self.upload(product="Ring", weight_min="-1")[0], 400)
+        self.assertEqual(self.record(id_)["product"], "Solitaire ring")
+
     def test_first_setup_once(self):
         self.assertEqual(self.call("/setup-state")[1], {"needed": False, "links": []})
         self.assertEqual(self.call("/first-setup", {})[0], 403)

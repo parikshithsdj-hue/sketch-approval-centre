@@ -125,3 +125,5 @@ article .tile img{width:100%;height:100%;object-fit:contain;border-radius:0;back
 .specrow{grid-template-columns:repeat(4,minmax(0,1fr))}.specrow .s-project,.specrow .s-product_name,.specrow .s-product{grid-column:span 2}
 .pspec .specrow{grid-template-columns:1fr 1fr}.pspec .specrow .s-project,.pspec .specrow .s-product_name,.pspec .specrow .s-product{grid-column:1/-1}
 @media (max-width:560px){.specrow{grid-template-columns:1fr 1fr}.specrow .s-project,.specrow .s-product_name,.specrow .s-product{grid-column:1/-1}}
+.detailsbox{margin:16px 0}.detailsbox input[readonly]{background:#f1eeee;color:var(--muted)}.detailsbox input:disabled{background:#f1eeee;color:var(--ink);cursor:not-allowed}
+.detailsbox #dsave{margin-top:8px}.detailsbox .small{margin:8px 0 0;color:var(--muted);font-size:13px}

@@ -9,7 +9,7 @@
 <form hidden id="pwform" class="card narrow"><h2>Change password</h2><p id="pwnote"></p><label>Current password<input type="password" id="pwcurrent" autocomplete="current-password" autocapitalize="none" autocorrect="off" spellcheck="false" required></label><label>New password (12 or more characters)<input type="password" id="pwnew" autocomplete="new-password" autocapitalize="none" autocorrect="off" spellcheck="false" minlength="12" maxlength="200" required></label><label>New password again<input type="password" id="pwagain" autocomplete="new-password" autocapitalize="none" autocorrect="off" spellcheck="false" maxlength="200" required></label><label class="tick"><input type="checkbox" id="pwshow"> Show passwords</label><button>Save new password</button> <button type="button" class="quiet" id="pwcancel">Cancel</button></form>
 <section hidden id="app"><p hidden class="hint" id="pwhint">You are using the shared office password. <button class="link" id="pwhintgo">Change password</button></p>
 <div class="stats" id="stats"></div>
-<section class="card register"><div class="head"><div><p class="eyebrow">Design records</p><h2>Sketch register</h2></div><div class="tools"><button class="quiet" id="refresh">Refresh</button><button id="add"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10M3 8h10"/></svg>Upload sketches</button></div></div>
+<section class="card register"><div class="head"><div><h2>Sketch register</h2></div><div class="tools"><button class="quiet" id="refresh">Refresh</button><button id="add"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10M3 8h10"/></svg>Upload sketches</button></div></div>
 <div class="tabs" role="tablist" id="tabs"></div>
 <div class="find"><label class="search"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.5"/><path d="M10.5 10.5 14 14"/></svg><input type="search" id="search" placeholder="Search by filename or sketch ID" aria-label="Search by filename or sketch ID"></label><select id="collection" aria-label="Collection"></select><span id="count"></span></div>
 <div class="scroll"><table class="rows"><thead><tr><th>Design</th><th>Revision</th><th>Status</th><th>Updated</th></tr></thead><tbody id="rows"></tbody></table></div></section>
@@ -17,4 +17,5 @@
 <article id="design" class="card"></article>
 </section>
 <p hidden id="links" class="links"></p>
-</main></body></html>
+</main>
+<dialog id="zoom" aria-labelledby="zoomname"><div class="zoombar"><b id="zoomname"></b><button class="quiet" id="zoomout" aria-label="Zoom out">−</button><span id="zoomlevel" role="status">100%</span><button class="quiet" id="zoomin" aria-label="Zoom in">+</button><button class="quiet" id="zoomfit">Fit</button><button class="quiet" id="zoomclose">Close</button></div><div id="zoomstage"><img id="zoomimg" alt="" draggable="false"></div></dialog></body></html>

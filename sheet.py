@@ -14,7 +14,8 @@ import zlib
 import pdf
 
 ANALYSIS = 1400   # longest side used to find the designs
-OUTPUT = 1200     # each design is saved as an OUTPUT x OUTPUT picture
+DETAIL = 7100     # longest side the designs are cut from (or the scan's own size), so fine pencil lines survive
+LARGEST = 2000    # each design is saved as a square picture, at most this wide; small ones are never enlarged here
 DEBUG = False
 
 
@@ -24,8 +25,21 @@ class Image:
         self.w, self.h, self.grey, self.coloured = width, height, grey, coloured
 
 
-def _bmp(data):
-    """Read the 32-bit or 24-bit BMP that sips writes."""
+class Page:
+    """A large BMP kept as bytes; only the parts asked for are turned into grey."""
+    def __init__(self, data):
+        self.data = data
+        self.w, self.h, self.offset, self.step, self.stride, self.top_down, self.order = _layout(data)
+
+    def row(self, y, x0, x1):
+        at = self.offset + (y if self.top_down else self.h - 1 - y) * self.stride
+        line = self.data[at + x0 * self.step:at + x1 * self.step]
+        r, g, b = (line[k::self.step] for k in self.order)
+        return bytes((p * 3 + q * 6 + s) // 10 for p, q, s in zip(r, g, b))
+
+
+def _layout(data):
+    """Where the pixels are in the 32-bit or 24-bit BMP that sips writes."""
     offset, = struct.unpack_from("<I", data, 10)
     width, height = struct.unpack_from("<ii", data, 18)
     bits, = struct.unpack_from("<H", data, 28)
@@ -41,7 +55,11 @@ def _bmp(data):
     step = bits // 8
     stride = (width * step + 3) & ~3
     top_down = height < 0
-    height = abs(height)
+    return width, abs(height), offset, step, stride, top_down, order
+
+
+def _bmp(data):
+    width, height, offset, step, stride, top_down, order = _layout(data)
     grey = bytearray(width * height)
     coloured = bytearray(width * height)
     r_at, g_at, b_at = order
@@ -55,8 +73,8 @@ def _bmp(data):
     return Image(width, height, grey, coloured)
 
 
-def _pictures(data, mime, sizes):
-    """Return one Image per requested longest-side size."""
+def _pictures(data, mime):
+    """Return the page as a small Image, used to find the designs, and a detailed Page, used to cut them out."""
     with tempfile.TemporaryDirectory() as folder:
         folder = pathlib.Path(folder)
         if mime == "application/pdf":
@@ -65,18 +83,20 @@ def _pictures(data, mime, sizes):
             source = folder / "sheet.pdf"; source.write_bytes(data)
             page = folder / "page.png"
             script = pdf.PDFKIT.replace("'/page-' + (i + 1) + '.png'", "'/page.png'")
-            pdf.command(["/usr/bin/osascript", "-l", "JavaScript", "-e", script, str(source), str(folder), "1", str(max(sizes))])
+            pdf.command(["/usr/bin/osascript", "-l", "JavaScript", "-e", script, str(source), str(folder), "1", str(DETAIL)])
             if not page.exists():
                 raise ValueError("The sheet PDF could not be opened.")
         else:
             page = folder / "page"; page.write_bytes(data)
+        found = subprocess.run(["sips", "-g", "pixelWidth", "-g", "pixelHeight", str(page)], capture_output=True, text=True).stdout
+        own = max([int(v) for v in found.split() if v.isdigit()], default=0)  # enlarging a scan adds no detail
         images = []
-        for size in sizes:
+        for size, kind in ((ANALYSIS, _bmp), (max(2 * ANALYSIS, min(DETAIL, own)), Page)):
             out = folder / f"{size}.bmp"
             done = subprocess.run(["sips", "-s", "format", "bmp", "-Z", str(size), str(page), "--out", str(out)], capture_output=True)
             if done.returncode or not out.exists():
                 raise ValueError("The sheet could not be read. Upload a PDF, PNG or JPEG scan.")
-            images.append(_bmp(out.read_bytes()))
+            images.append(kind(out.read_bytes()))
     return images
 
 
@@ -247,12 +267,36 @@ def _cells(comps, box):
                 mid = sum((c[0] + c[2]) / 2 * c[4] for c in piece) / max(1, sum(c[4] for c in piece)) - x0
                 groups[min(range(len(centres)), key=lambda k: abs(centres[k] - mid))].extend(piece)
         for part in groups:
-            if part:
+            for part in _stacked(part, unit):
                 cells.append([min(c[0] for c in part), min(c[1] for c in part), max(c[2] for c in part), max(c[3] for c in part), sum(c[4] for c in part), part])
     if cells:
         ink = sorted(c[4] for c in cells)[len(cells) // 2]
         cells = [c for c in cells if c[4] >= 0.2 * ink]
     return cells
+
+
+def _stacked(parts, unit):
+    """Cut a cell that holds several products one above the other (neighbouring columns that are staggered leave no
+    empty band across the page). A cut needs a tall blank gap with a real drawing on both sides, so a written ID, ticks,
+    initials and the drop hanging under a stud all stay with their own design."""
+    if not parts:
+        return []
+    total = sum(c[4] for c in parts)
+    solid = sorted((c for c in parts if c[4] >= max(6, 0.01 * total)), key=lambda c: c[1]) or parts
+    blocks = []  # [top, bottom, ink, left, right]
+    for c in solid:
+        if blocks and c[1] - blocks[-1][1] < 3 * unit:
+            blocks[-1][1] = max(blocks[-1][1], c[3]); blocks[-1][2] += c[4]
+            blocks[-1][3] = min(blocks[-1][3], c[0]); blocks[-1][4] = max(blocks[-1][4], c[2])
+        else: blocks.append([c[1], c[3], c[4], c[0], c[2]])
+    most = max(b[2] for b in blocks)
+    drawings = [b for b in blocks if b[2] >= 0.2 * most and b[1] - b[0] >= 3 * unit]
+    def size(b): return max(b[1] - b[0], b[4] - b[3])
+    cuts = [(a[1] + b[0]) / 2 for a, b in zip(drawings, drawings[1:])
+            if b[0] - a[1] >= 0.6 * min(size(a), size(b))]
+    out = [[] for _ in range(len(cuts) + 1)]
+    for c in parts: out[sum((c[1] + c[3]) / 2 > cut for cut in cuts)].append(c)
+    return [group for group in out if group]
 
 
 def _chains(parts, unit):
@@ -327,7 +371,7 @@ def _tidy(parts, unit):
 
 def split(data, mime):
     """Return (sheet preview PNG, [{"box": [x0, y0, x1, y1] as fractions of the page, "png": bytes}, ...])."""
-    small, big = _pictures(data, mime, [ANALYSIS, 2 * ANALYSIS])
+    small, big = _pictures(data, mime)
     background = _background(small)
     frame = _frame(small, background)
     content = (frame[0], _header_bottom(small, frame, background) + 4, frame[2], frame[3])
@@ -335,7 +379,7 @@ def split(data, mime):
     cells = _cells(comps, content)
     unit = (content[2] - content[0]) / 100
     scale = big.w / small.w
-    white = _background(big) - 6
+    white = background - 6
     designs = []
     with tempfile.TemporaryDirectory() as folder:
         for n, cell in enumerate(cells):
@@ -345,7 +389,7 @@ def split(data, mime):
             X0, Y0 = int(max(x0 - m, content[0] + 2) * scale), int(max(y0 - m, content[1]) * scale)
             X1, Y1 = int(min(x1 + m, content[2] - 2) * scale), int(min(y1 + m, content[3] - 2) * scale)
             w, h = X1 - X0, Y1 - Y0
-            crop = b"".join(bytes(big.grey[y * big.w + X0:y * big.w + X1]) for y in range(Y0, Y1))
+            crop = b"".join(big.row(y, X0, X1) for y in range(Y0, Y1))
             crop = bytearray(crop)
             own = set(map(id, mine))
             for other in comps:  # blank ink that belongs to a neighbouring design or a stray note
@@ -356,7 +400,10 @@ def split(data, mime):
                 for y in range(ay0 - Y0, ay1 - Y0):
                     crop[y * w + ax0 - X0:y * w + ax1 - X0] = b"\xff" * (ax1 - ax0)
             crop = bytes(crop)
-            dark = sorted(crop)[len(crop) // 200] if crop else 0  # the darkest half percent becomes black
+            seen, dark = 0, 0  # the darkest half percent becomes black
+            for dark in range(256):
+                seen += crop.count(dark)
+                if seen > len(crop) // 200: break
             black = min(dark, white - 40)
             table = bytes(255 if v >= white else 0 if v <= black else int(255 * ((v - black) / (white - black)) ** 1.6) for v in range(256))
             crop = crop.translate(table)
@@ -367,7 +414,7 @@ def split(data, mime):
             rows += [blank] * (side - top - h)
             path = pathlib.Path(folder, f"{n}.png")
             path.write_bytes(png(side, side, b"".join(rows)))
-            subprocess.run(["sips", "-z", str(OUTPUT), str(OUTPUT), str(path)], capture_output=True)
+            if side > LARGEST: subprocess.run(["sips", "-z", str(LARGEST), str(LARGEST), str(path)], capture_output=True)
             designs.append({"box": [round(v, 4) for v in (X0 / big.w, Y0 / big.h, X1 / big.w, Y1 / big.h)], "png": path.read_bytes()})
     preview = png(small.w, small.h, small.grey)
     return preview, designs

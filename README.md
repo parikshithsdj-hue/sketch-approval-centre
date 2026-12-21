@@ -89,7 +89,8 @@ reminder and can choose their own with **Change password** (12 or more character
 
 In **Upload designs**, tick *Each file is a scanned sheet with several designs*. The register finds every design on the
 sheet (the office template: frame, header, then a grid with each sketch's handwritten ID above it), cuts each one out
-with its ID and any ticks or initials, and makes a white 1200 × 1200 picture of it. Untick any that look wrong, then
+with its ID and any ticks or initials, and makes a white square picture of it, up to 2000 × 2000. Products drawn one
+above the other are separated too. Scan at 600 dpi for the clearest details. Untick any that look wrong, then
 save: each becomes its own design for review. The full sheet is not kept. This runs on the office computer with macOS's
 own tools; no picture is sent anywhere.
 

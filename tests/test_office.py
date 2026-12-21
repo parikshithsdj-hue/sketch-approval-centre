@@ -178,13 +178,32 @@ class OfficeTest(unittest.TestCase):
         preview, designs = sheet.split(sheet.png(w, h, px), "image/png")
         self.assertEqual(len(designs), 12)
         self.assertTrue(all(d["png"].startswith(b"\x89PNG") for d in designs))
-        self.assertEqual(struct.unpack(">II", designs[0]["png"][16:24]), (sheet.OUTPUT, sheet.OUTPUT))
+        wide, high = struct.unpack(">II", designs[0]["png"][16:24])
+        self.assertEqual(wide, high)
+        self.assertLessEqual(wide, sheet.LARGEST)
         data = base64.b64encode(sheet.png(w, h, px)).decode()
         self.assertEqual(self.call("/split", {"data": data}, self.cookies[VIEWER])[0], 403)
         status, out = self.call("/split", {"data": data}, self.cookies[DESIGNER])
         self.assertEqual((status, len(out["designs"])), (200, 12))
         blank = base64.b64encode(sheet.png(w, h, bytearray(b"\xff" * (w * h)))).decode()
         self.assertEqual(self.call("/split", {"data": blank}, self.cookies[DESIGNER])[0], 422)
+
+    @unittest.skipUnless(sys.platform == "darwin" and shutil.which("sips"), "sheet splitting uses macOS tools")
+    def test_stacked_products_are_split_and_keep_their_drops(self):
+        import sheet
+        w, h = 990, 1400
+        px = bytearray(b"\xff" * (w * h))
+        def block(x, y, size):
+            for yy in range(y, y + size): px[yy * w + x:yy * w + x + size] = b"\x5a" * size
+        for col in range(4):  # neighbouring columns are staggered, so no empty band crosses the page
+            for k in range(3 if col % 2 == 0 else 2):
+                x, y = 130 + col * 210, 300 + k * 260 + (col % 2) * 130
+                block(x, y, 80); block(x + 36, y + 90, 8); block(x + 22, y + 106, 36)  # stud, link and drop
+        _, designs = sheet.split(sheet.png(w, h, px), "image/png")
+        self.assertEqual(len(designs), 10)
+        for d in designs:  # each picture holds the whole stud with its drop
+            self.assertGreater((d["box"][3] - d["box"][1]) * h, 140)
+            self.assertLess((d["box"][3] - d["box"][1]) * h, 200)
 
     def test_signed_out_requests_are_refused(self):
         self.assertEqual(self.call("/upload", {"files": "x" * 3_000_000})[0], 401)

@@ -262,7 +262,7 @@ class OfficeTest(unittest.TestCase):
         self.assertEqual(decide("Approved", 1, VIEWER), 403)
         self.assertEqual(decide("Approved", 1, DESIGNER), 403)
         self.assertEqual(decide("Needs revision", 1), 200)
-        self.assertEqual(decide("Approved", 1), 409)
+        self.assertEqual(decide("Approved", 1), 409)  # out-of-date page
         self.assertEqual(self.record(id_)["status"], "Needs revision")
         self.assertEqual(self.upload(id=id_, version=2)[0], 200)
         r = self.record(id_)
@@ -279,10 +279,40 @@ class OfficeTest(unittest.TestCase):
         self.assertEqual(decide("Approved", self.cookies[REVIEWER]), 200)
         for verdict in ("Rejected", "Needs revision"):
             self.assertEqual(decide(verdict, second), 409)
-            self.assertEqual(decide(verdict, self.cookies[REVIEWER]), 409)
         self.assertEqual(self.record(id_)["status"], "Approved")
         self.assertEqual(decide("Approved", second), 200)
         self.assertEqual({h["actor"] for h in self.record(id_)["history"]}, {REVIEWER, "reviewer2@example.com"})
+
+    def test_a_decision_can_be_changed(self):
+        _, (id_,) = self.upload()
+        second = self.login("reviewer2@example.com"); mine = self.cookies[REVIEWER]
+        decide = lambda verdict, cookie: self.call("/decision", {"id": id_, "version": self.record(id_)["version"], "verdict": verdict, "feedback": "ok"}, cookie)[0]
+        for verdict in ("Rejected", "Approved", "Needs revision", "Rejected"):
+            self.assertEqual(decide(verdict, mine), 200)
+            self.assertEqual(self.record(id_)["status"], verdict)
+        self.assertEqual(decide("Approved", second), 200)  # the first reviewer's old approval no longer counts
+        self.assertEqual(decide("Rejected", mine), 409)
+        self.assertEqual(decide("Rejected", second), 200)
+        self.assertEqual(len(self.record(id_)["history"]), 6)
+
+    def test_only_the_designer_deletes(self):
+        code = "EX26-FLR-ER-0777"
+        _, (id_,) = self.upload(code); _, (other,) = self.upload()
+        remove = lambda who, *items: self.call("/delete", {"designs": [{"id": i, "version": v} for i, v in items]}, self.cookies[who])[0]
+        for who in (REVIEWER, VIEWER): self.assertEqual(remove(who, (id_, 1)), 403)
+        self.assertEqual(remove(DESIGNER, (other, 1), (id_, 9)), 409)  # out of date: nothing is deleted
+        self.assertEqual(self.record(other)["status"], "Pending review")
+        self.assertEqual(remove(DESIGNER, (id_, 1)), 200)
+        _, d = self.call("/records", cookie=self.cookies[REVIEWER])
+        self.assertNotIn(id_, [r["id"] for r in d["rows"]]); self.assertIn(other, [r["id"] for r in d["rows"]])
+        self.assertEqual(self.call("/file?id=" + id_ + "&rev=1", cookie=self.cookies[REVIEWER], raw=True)[0].status, 404)
+        self.assertEqual(self.call("/decision", {"id": id_, "version": 2, "verdict": "Approved"}, self.cookies[REVIEWER])[0], 409)
+        self.assertEqual(self.upload(id=id_, version=2)[0], 409)
+        self.assertEqual(remove(DESIGNER, (id_, 2)), 409)
+        with studio.db() as c:
+            self.assertEqual(c.execute("SELECT code,status FROM deleted WHERE id=?", (id_,)).fetchone()[:], (code, "Pending review"))
+            self.assertTrue(c.execute("SELECT original FROM revisions WHERE id=?", (id_,)).fetchone()[0])
+        self.assertEqual(self.upload(code)[0], 200)  # its number is free again
 
     def test_upload_rules(self):
         self.assertEqual(self.upload("EX26-FLR-ER-0002")[0], 200)

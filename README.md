@@ -64,12 +64,14 @@ left and right arrow keys. After each decision the next pending design opens by 
 
 | Role | Can do |
 | --- | --- |
-| designer | Upload, assign design IDs, see feedback, submit revisions |
-| reviewer | Everything above except assigning IDs, plus approve, return or reject with feedback |
+| designer | Upload, assign design IDs, see feedback, submit revisions, cancel an upload, delete designs |
+| reviewer | Upload, see feedback and submit revisions, plus approve, return or reject with feedback |
 | overview | Read only |
 
-A new revision starts with no approvals. Rejected designs need a new revision before another decision.
-The first approval is final for that revision: other reviewers can add their approval but cannot return or reject it.
+A new revision starts with no approvals. Reviewers can change a decision on the current revision; every decision stays
+in the feedback history. An approval by one reviewer cannot be overturned by another: they can only add their approval.
+Deleted designs leave the register for everyone and free their design ID; the pictures and history stay in the
+database (`deleted` table), so a mistake can be recovered.
 
 ## Settings in team.json
 

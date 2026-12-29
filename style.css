@@ -115,6 +115,20 @@ article#design{scroll-margin-top:16px}article:empty{display:none}
 .tile .pdf{display:grid;place-items:center;height:100%;color:var(--muted);font:500 22px var(--display)}
 .tile .name{font-weight:600;overflow-wrap:anywhere;line-height:1.35}.tile .small{color:var(--muted);font-size:13px}
 .tile .badge{align-self:flex-start;margin-top:2px}
+.tile .rev{font-size:13px;font-weight:600}
+.review{margin:8px 0 2px;padding:8px 12px;border-left:3px solid var(--line-2);background:var(--paper);font-size:14px;overflow-wrap:anywhere}
+.review.revision{border-color:var(--rev)}.review.rejected{border-color:var(--rej)}.review.approved{border-color:var(--ok)}
+.review b{font-size:13px}.review p{margin:3px 0;white-space:pre-line}.review span{color:var(--muted);font-size:12px}
+button.current{outline:2px solid currentColor;outline-offset:-2px}
+.revs{display:flex;flex-wrap:wrap;gap:20px;margin-top:14px}.revs figure{margin:0;width:220px;font-size:13px;overflow-wrap:anywhere}
+.revs .thumb{display:block;width:100%;aspect-ratio:1;padding:10px;margin-bottom:8px;background:#fff;border:1px solid var(--line);border-radius:4px}
+.revs .pdf{display:grid;place-items:center;color:var(--muted);font:500 22px var(--display);text-decoration:none}
+.revs img{width:100%;height:100%;object-fit:contain}
+.del{display:inline-flex;align-items:center;justify-content:center;gap:6px;background:transparent;border-color:var(--line-2);color:var(--rej);font-size:13px;padding:8px 14px}
+.del:hover{background:var(--rej);border-color:var(--rej);color:#fff}.del svg{width:15px;height:15px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+.tile .del{margin-top:10px;width:100%}.rowacts{display:flex;flex-wrap:wrap;gap:10px}
+#ask{width:min(440px,calc(100vw - 32px));padding:26px;border:1px solid var(--line-2);border-radius:8px;color:var(--ink);overflow-wrap:anywhere}#ask::backdrop{background:rgba(36,26,27,.45)}
+#ask h2{margin:0 0 8px}.askgo{display:flex;flex-wrap:wrap;gap:10px;justify-content:flex-end;margin-top:20px}.danger{background:var(--rej);border-color:var(--rej);color:#fff}
 .tdecide{margin-top:auto;padding-top:10px}
 .tdecide label{margin:0;font-size:13px}.tdecide textarea{min-height:58px;font-size:14px;padding:8px 10px}
 .mini{display:flex;gap:8px;margin-top:8px}.mini button{flex:1 1 0;display:inline-flex;align-items:center;justify-content:center;gap:5px;padding:8px 4px;font-size:13px;min-width:0}

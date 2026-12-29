@@ -35,6 +35,8 @@ CREATE TABLE IF NOT EXISTS decisions(n INTEGER PRIMARY KEY,id TEXT,rev INTEGER,v
  feedback TEXT,actor TEXT,at TEXT);
 CREATE TABLE IF NOT EXISTS mail(n INTEGER PRIMARY KEY,recipient TEXT,subject TEXT,body TEXT,
  sent INTEGER DEFAULT 0,retry REAL DEFAULT 0,error TEXT DEFAULT '',attempts INTEGER DEFAULT 0);
+CREATE TABLE IF NOT EXISTS deleted(id TEXT PRIMARY KEY,actor TEXT,at TEXT,status TEXT,
+ code TEXT,year TEXT,annual TEXT,collection TEXT);
 CREATE TABLE IF NOT EXISTS batches(id TEXT PRIMARY KEY,owner TEXT,design_ids TEXT);
 CREATE TABLE IF NOT EXISTS details(id TEXT PRIMARY KEY,product TEXT,weight_min REAL,weight_max REAL,project TEXT,product_name TEXT);
 """
@@ -152,18 +154,33 @@ def require(ok,code,msg):
 def review(c,actor,p):
     require(ROLES[actor]=="reviewer",403,"Reviewer access required.")
     row=c.execute("SELECT * FROM designs WHERE id=?",(p["id"],)).fetchone()
-    require(row and row["version"]==p["version"],409,"Another change was saved. Reload this design.")
+    require(row and row["status"]!="Deleted" and row["version"]==p["version"],409,"Another change was saved. Reload this design.")
     verdict=p["verdict"]; feedback=str(p.get("feedback") or "").strip()
     require(verdict in ("Approved","Needs revision","Rejected"),400,"Choose a decision.")
     require(len(feedback)<=8000,400,"Keep feedback under 8000 characters.")
     require(verdict=="Approved" or feedback,400,"Enter feedback so the designer knows what to change.")  # approval needs none
-    require(row["status"] not in ("Rejected","Needs revision"),409,"Upload a new revision before another decision.")
-    require(row["status"]!="Approved" or verdict=="Approved",409,"This revision is already approved. You can add your approval, but not return it.")
+    # Reviewers may change a decision, but not overturn an approval another reviewer still stands by.
+    latest={r["actor"]:r["verdict"] for r in c.execute("SELECT actor,verdict FROM decisions WHERE id=? AND rev=? ORDER BY n",(p["id"],row["rev"]))}
+    others=[a for a,v in latest.items() if v=="Approved" and a!=actor]
+    require(verdict=="Approved" or not others,409,"Already approved by "+", ".join(others)+". You can add your approval, but not return it.")
     c.execute("INSERT INTO decisions(id,rev,verdict,feedback,actor,at) VALUES(?,?,?,?,?,?)",
               (p["id"],row["rev"],verdict,feedback,actor,now()))
     c.execute("UPDATE designs SET version=version+1,status=? WHERE id=?",(verdict,p["id"]))
     if verdict in ("Rejected","Needs revision"):
         enqueue(c,[DESIGNER],"Sketch returned · "+verdict,"A sketch is in the designer queue. Open the register for feedback.",p["id"])
+
+def delete(c,actor,p):
+    """Take designs off the register. Pictures and history stay in the database, so a mistake can be recovered."""
+    require(ROLES[actor]=="designer",403,"Only the designer can delete designs.")
+    items=p.get("designs"); require(isinstance(items,list) and 1<=len(items)<=200,400,"Choose the designs to delete.")
+    for item in items:
+        row=c.execute("SELECT * FROM designs WHERE id=?",(str(item["id"]),)).fetchone()
+        require(row and row["status"]!="Deleted" and row["version"]==item["version"],409,"A design changed since you opened the page. Nothing was deleted. Refresh and try again.")
+        m=c.execute("SELECT * FROM manual_ids WHERE id=?",(row["id"],)).fetchone()
+        c.execute("INSERT INTO deleted VALUES(?,?,?,?,?,?,?,?)",(row["id"],actor,now(),row["status"],*((m["code"],m["year"],m["annual"],m["collection"]) if m else (None,)*4)))
+        c.execute("DELETE FROM manual_ids WHERE id=?",(row["id"],))  # the issued number can be used again
+        c.execute("UPDATE designs SET status='Deleted',version=version+1 WHERE id=?",(row["id"],))
+    return {"deleted":len(items)}
 
 def save_advice(c,record,advice):
     c.execute("BEGIN IMMEDIATE")
@@ -266,7 +283,7 @@ def upload(c,actor,p):
         code = (f.get("manual_code") or "").strip().upper()
         if p.get("id"):
             r=c.execute("SELECT * FROM designs WHERE id=?",(p["id"],)).fetchone()
-            require(len(files)==1 and r and r["version"]==p["version"],409,"Reload before uploading the revision.")
+            require(len(files)==1 and r and r["status"]!="Deleted" and r["version"]==p["version"],409,"Reload before uploading the revision.")
             id_,rev=r["id"],r["rev"]+1
             c.execute("UPDATE designs SET rev=?,status='Pending review',version=version+1 WHERE id=?",(rev,id_))
         else:
@@ -421,16 +438,21 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 c.execute("BEGIN IMMEDIATE")
                 if route=="/decision":review(c,actor,p);out={}
                 elif route=="/upload":out=upload(c,actor,p)
+                elif route=="/delete":out=delete(c,actor,p)
                 elif route=="/details":
                     require(ROLES[actor] in ("designer","reviewer"),403,"Only the designer and reviewers can change design details.")
-                    require(c.execute("SELECT 1 FROM designs WHERE id=?",(str(p.get("id")),)).fetchone(),404,"Design not found. Reload the register.")
+                    require(c.execute("SELECT 1 FROM designs WHERE id=? AND status!='Deleted'",(str(p.get("id")),)).fetchone(),404,"Design not found. Reload the register.")
                     save_details(c,str(p["id"]),p);out={}
                 elif route=="/logout":c.execute("DELETE FROM sessions WHERE token=?",(hashed,));out={}
                 else:raise Problem(404,"Page unavailable.")
                 c.commit();return self.reply(200,out)
             if route=="/records":
-                rows=[dict(r) for r in c.execute("SELECT d.*,r.name,r.collection,r.brief,r.mime,r.at,m.code manual_code,t.product,t.weight_min,t.weight_max,t.project,t.product_name FROM designs d JOIN revisions r USING(id,rev) LEFT JOIN manual_ids m ON m.id=d.id LEFT JOIN details t ON t.id=d.id ORDER BY r.at DESC,r.rowid")]
+                rows=[dict(r) for r in c.execute("SELECT d.*,r.name,r.collection,r.brief,r.mime,r.at,m.code manual_code,t.product,t.weight_min,t.weight_max,t.project,t.product_name FROM designs d JOIN revisions r USING(id,rev) LEFT JOIN manual_ids m ON m.id=d.id LEFT JOIN details t ON t.id=d.id WHERE d.status!='Deleted' ORDER BY r.at DESC,r.rowid")]
+                uploads={}  # which upload first added each design, so the designer can cancel a whole one
+                for b in c.execute("SELECT rowid,design_ids FROM batches ORDER BY rowid"):
+                    for i in json.loads(b["design_ids"]):uploads.setdefault(i,b["rowid"])
                 for r in rows:
+                    r["upload"]=uploads.get(r["id"])
                     if not r["product"] and r["manual_code"] and (m:=ID_PATTERN.fullmatch(r["manual_code"])):r["product"]=PRODUCTS[m[3]]
                     r["history"]=[dict(x) for x in c.execute("SELECT rev,verdict,feedback,actor,at FROM decisions WHERE id=? ORDER BY n DESC",(r["id"],))]
                     r["revisions"]=[dict(x) for x in c.execute("SELECT rev,name,actor,at FROM revisions WHERE id=? ORDER BY rev DESC",(r["id"],))]
@@ -456,7 +478,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     shutil.copyfileobj(archive,self.wfile)
                 return
             if route=="/file":
-                q=urllib.parse.parse_qs(path.query);r=c.execute("SELECT mime,original FROM revisions WHERE id=? AND rev=?",(q["id"][0],int(q["rev"][0]))).fetchone()
+                q=urllib.parse.parse_qs(path.query);r=c.execute("SELECT mime,original FROM revisions JOIN designs d USING(id) WHERE id=? AND revisions.rev=? AND d.status!='Deleted'",(q["id"][0],int(q["rev"][0]))).fetchone()
                 require(r,404,"Revision unavailable.");return self.reply(200,r["original"],r["mime"])
             raise Problem(404,"Page unavailable.")
     def dispatch(self,write):
